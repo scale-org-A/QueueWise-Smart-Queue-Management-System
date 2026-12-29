@@ -1,0 +1,58 @@
+version: '3.8'
+
+services:
+  # ── PostgreSQL ───────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: queuewise-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: queuewise
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 1234
+    ports:
+      - "5433:5432"
+    volumes:
+      - queuewise_pgdata:/var/lib/postgresql/data
+      - ./backend/src/main/resources/seed.sql:/docker-entrypoint-initdb.d/seed.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d queuewise"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Backend (optional — can run with mvn directly) ────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: queuewise-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/queuewise
+      DB_USERNAME: postgres
+      DB_PASSWORD: 1234
+      JWT_SECRET: queuewise-dev-secret-key-change-in-production
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_ENABLED: ${AI_ENABLED:-false}
+    ports:
+      - "8080:8080"
+    profiles: ["full"]  # Only start with: docker-compose --profile full up
+
+  # ── Frontend (optional) ───────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: queuewise-frontend
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+    profiles: ["full"]
+
+volumes:
+  queuewise_pgdata:
